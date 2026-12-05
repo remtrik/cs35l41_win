@@ -1280,8 +1280,6 @@ VOID cs_dsp_halo_stop_core(PCS35L41_CONTEXT pDevice)
 NTSTATUS cs35l41_dsp_configure(PCS35L41_CONTEXT pDevice)
 {
 	NTSTATUS status = STATUS_SUCCESS;
-	UINT32 st_ctl = 0;
-	BOOLEAN fw_running = FALSE;
 	UINT32 cal_r = 9883, cal_checksum = 9884;
 	struct cs_dsp_coeff_addrs *addrs = &pDevice->dsp.coeff_addrs;
 
@@ -1319,9 +1317,11 @@ NTSTATUS cs35l41_dsp_configure(PCS35L41_CONTEXT pDevice)
 	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CAL_CHECKSUM], cal_checksum);
 
 	if (pDevice->settings_count > 0) {
-		cs35l41_reg_bulk_write(pDevice, addrs->addr[CSPL_COEFF_CSPL_UPDATE_PARAMS],
-			(UINT8 *)pDevice->settings,
-			pDevice->settings_count * sizeof(INT32));
+		for (UINT32 i = 0; i < pDevice->settings_count; i++) {
+			cs35l41_reg_write(pDevice,
+				addrs->addr[CSPL_COEFF_CSPL_UPDATE_PARAMS] + (i * sizeof(UINT32)),
+				(UINT32)pDevice->settings[i]);
+		}
 	} else {
 		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
 			"No settings loaded for UID %d\n", pDevice->UID);
@@ -1329,26 +1329,6 @@ NTSTATUS cs35l41_dsp_configure(PCS35L41_CONTEXT pDevice)
 		return status;
 	}
 	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CAL_STATUS], 1);
-
-	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CSPL_COMMAND], CSPL_CMD_UPDATE_PARAM);
-
-	for (int i = 0; i < 5; i++) {
-		cs35l41_reg_read(pDevice, addrs->addr[CSPL_COEFF_CSPL_STATE], &st_ctl);
-		if (st_ctl == CSPL_ST_RUNNING) {
-			Cs35l41Print(DEBUG_LEVEL_VERBOSE, DBG_INIT,
-				"CSPL STATE == RUNNING (%u attempt)\n", i);
-			fw_running = TRUE;
-			break;
-		}
-
-		udelay(100);
-	}
-
-	if (!fw_running) {
-		Cs35l41Print(DEBUG_LEVEL_VERBOSE, DBG_INIT,
-			"CSPL_STATE (%d) is not running\n", st_ctl);
-		status = STATUS_UNSUCCESSFUL;
-	}
 
 	return status;
 }

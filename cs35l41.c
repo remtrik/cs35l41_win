@@ -447,11 +447,16 @@ NTSTATUS cs35l41_otp_unpack(PCS35L41_CONTEXT pDevice)
 		goto exit;
 	}
 
-	status = cs35l41_reg_bulk_read(pDevice, CS35L41_OTP_MEM0, otp_mem, CS35L41_OTP_SIZE_WORDS);
+	status = cs35l41_reg_bulk_read(pDevice, CS35L41_OTP_MEM0, otp_mem,
+		CS35L41_OTP_SIZE_WORDS * sizeof(UINT32));
 	if (!NT_SUCCESS(status)) {
 		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
 			"Read OTP Mem failed: %d\n", status);
 		goto exit;
+	}
+
+	for (UINT32 i = 0; i < CS35L41_OTP_SIZE_WORDS; i++) {
+		otp_mem[i] = _byteswap_ulong(otp_mem[i]);
 	}
 
 	otp_map = otp_map_match->map;
@@ -1293,6 +1298,12 @@ StartCodec(
 	status = cs35l41_dsp_mbox_start(pDevice);
 	if (!NT_SUCCESS(status))
 		return status;
+
+	if (pDevice->dsp.coeff_addrs.valid && pDevice->settings_count > 0) {
+		cs35l41_reg_write(pDevice,
+			pDevice->dsp.coeff_addrs.addr[CSPL_COEFF_CSPL_COMMAND],
+			CSPL_CMD_UPDATE_PARAM);
+	}
 
 	//cirrus,boost-peak-milliamp
 	INT32 bst_ipk = 4000;
