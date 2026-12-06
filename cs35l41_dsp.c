@@ -1316,21 +1316,80 @@ NTSTATUS cs35l41_dsp_configure(PCS35L41_CONTEXT pDevice)
 	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CAL_R], cal_r);
 	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CAL_CHECKSUM], cal_checksum);
 
-	if (pDevice->settings_count > 0) {
-		for (UINT32 i = 0; i < pDevice->settings_count; i++) {
-			cs35l41_reg_write(pDevice,
-				addrs->addr[CSPL_COEFF_CSPL_UPDATE_PARAMS] + (i * sizeof(UINT32)),
-				(UINT32)pDevice->settings[i]);
-		}
-	} else {
-		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
-			"No settings loaded for UID %d\n", pDevice->UID);
-		status = STATUS_UNSUCCESSFUL;
-		return status;
-	}
 	cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CAL_STATUS], 1);
 
 	return status;
+}
+
+NTSTATUS cs35l41_dsp_apply_settings(PCS35L41_CONTEXT pDevice)
+{
+	NTSTATUS status = STATUS_SUCCESS;
+	struct cs_dsp_coeff_addrs *addrs = &pDevice->dsp.coeff_addrs;
+	UINT32 settings_be[CS35L41_MAX_SETTINGS];
+	UINT32 readback = 0;
+	UINT32 st_ctl = 0;
+	BOOLEAN fw_running = FALSE;
+
+	if (!addrs->valid) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"cs35l41_dsp_apply_settings: coefficient addresses not resolved\n");
+		return STATUS_UNSUCCESSFUL;
+	}
+
+	if (pDevice->settings_count == 0 || pDevice->settings_count > CS35L41_MAX_SETTINGS) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"Invalid settings count (%u) for UID %d\n", pDevice->settings_count, pDevice->UID);
+		return STATUS_UNSUCCESSFUL;
+	}
+
+	for (UINT32 i = 0; i < pDevice->settings_count; i++) {
+		settings_be[i] = _byteswap_ulong((UINT32)pDevice->settings[i]);
+	}
+
+	status = cs35l41_reg_bulk_write(pDevice,
+		addrs->addr[CSPL_COEFF_CSPL_UPDATE_PARAMS],
+		(UINT8 *)settings_be,
+		pDevice->settings_count * sizeof(UINT32));
+	if (!NT_SUCCESS(status)) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"cs35l41_dsp_apply_settings: bulk write failed: 0x%x\n", status);
+		return status;
+	}
+
+	status = cs35l41_reg_read(pDevice, addrs->addr[CSPL_COEFF_CSPL_UPDATE_PARAMS], &readback);
+	if (!NT_SUCCESS(status) ||
+		(readback & 0x00FFFFFF) != ((UINT32)pDevice->settings[0] & 0x00FFFFFF)) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"cs35l41_dsp_apply_settings: readback mismatch (got 0x%08x, expected 0x%08x)\n",
+			readback, (UINT32)pDevice->settings[0] & 0x00FFFFFF);
+		return STATUS_IO_DEVICE_ERROR;
+	}
+
+	status = cs35l41_reg_write(pDevice, addrs->addr[CSPL_COEFF_CSPL_COMMAND], CSPL_CMD_UPDATE_PARAM);
+	if (!NT_SUCCESS(status)) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"cs35l41_dsp_apply_settings: failed to write CSPL_COMMAND: 0x%x\n", status);
+		return status;
+	}
+
+	for (int i = 0; i < 5; i++) {
+		status = cs35l41_reg_read(pDevice, addrs->addr[CSPL_COEFF_CSPL_STATE], &st_ctl);
+		if (NT_SUCCESS(status) && st_ctl == CSPL_ST_RUNNING) {
+			Cs35l41Print(DEBUG_LEVEL_VERBOSE, DBG_INIT,
+				"CSPL STATE == RUNNING (%u attempt)\n", i);
+			fw_running = TRUE;
+			break;
+		}
+		udelay(100);
+	}
+
+	if (!fw_running) {
+		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
+			"CSPL_STATE (%u) is not running\n", st_ctl);
+		return STATUS_UNSUCCESSFUL;
+	}
+
+	return STATUS_SUCCESS;
 }
 
 NTSTATUS cs35l41_dsp_init(PCS35L41_CONTEXT pDevice) {
