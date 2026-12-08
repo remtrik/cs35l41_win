@@ -447,11 +447,16 @@ NTSTATUS cs35l41_otp_unpack(PCS35L41_CONTEXT pDevice)
 		goto exit;
 	}
 
-	status = cs35l41_reg_bulk_read(pDevice, CS35L41_OTP_MEM0, otp_mem, CS35L41_OTP_SIZE_WORDS);
+	status = cs35l41_reg_bulk_read(pDevice, CS35L41_OTP_MEM0, otp_mem,
+		CS35L41_OTP_SIZE_WORDS * sizeof(UINT32));
 	if (!NT_SUCCESS(status)) {
 		Cs35l41Print(DEBUG_LEVEL_ERROR, DBG_INIT,
 			"Read OTP Mem failed: %d\n", status);
 		goto exit;
+	}
+
+	for (UINT32 i = 0; i < CS35L41_OTP_SIZE_WORDS; i++) {
+		otp_mem[i] = _byteswap_ulong(otp_mem[i]);
 	}
 
 	otp_map = otp_map_match->map;
@@ -1291,6 +1296,10 @@ StartCodec(
 		return status;
 
 	status = cs35l41_dsp_mbox_start(pDevice);
+	if (!NT_SUCCESS(status))
+		return status;
+
+	status = cs35l41_dsp_apply_settings(pDevice);
 	if (!NT_SUCCESS(status))
 		return status;
 

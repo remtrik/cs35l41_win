@@ -284,6 +284,7 @@ struct cs_dsp_coeff_parsed_coeff {
 NTSTATUS cs35l41_dsp_init(PCS35L41_CONTEXT pDevice);
 NTSTATUS cs35l41_dsp_run(PCS35L41_CONTEXT pDevice);
 NTSTATUS cs35l41_dsp_configure(PCS35L41_CONTEXT pDevice);
+NTSTATUS cs35l41_dsp_apply_settings(PCS35L41_CONTEXT pDevice);
 VOID cs_dsp_halo_stop_core(PCS35L41_CONTEXT pDevice);
 
 #endif
